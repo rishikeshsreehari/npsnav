@@ -95,7 +95,7 @@ def normalize_pfm_name(name):
     if "HDFC" in name_upper:
         return "HDFC Pension Management"
     if "ICICI" in name_upper:
-        return "ICICI Prudential Pension Fund"
+        return "ICICI Pension Fund"
     if "KOTAK" in name_upper:
         return "Kotak Mahindra Pension Fund"
     if "ADITYA BIRLA" in name_upper:
