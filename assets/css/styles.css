@@ -1880,3 +1880,88 @@ footer .license-info {
         font-size: 1.25rem;
     }
 }
+/* Sponsored slot on fund pages (configured in src/sponsors.json) */
+.sponsor-slot {
+    margin: 25px auto 0;
+    max-width: 720px;
+    text-align: left;
+}
+
+.sponsor-label {
+    display: block;
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: rgba(102, 102, 102, 0.8);
+    margin-bottom: 6px;
+}
+
+.sponsor-body {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 16px 20px;
+    background-color: #f9f9fa;
+    border: 1px solid #ddd;
+    border-radius: 4px;
+    color: #333;
+    text-decoration: none;
+    transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.sponsor-body:hover {
+    border-color: #333;
+    background-color: #f3f3f5;
+}
+
+.sponsor-slot--open .sponsor-body {
+    background-color: #fff;
+    border-style: dashed;
+}
+
+.sponsor-logo {
+    width: 48px;
+    height: 48px;
+    object-fit: contain;
+    flex-shrink: 0;
+}
+
+.sponsor-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1;
+    min-width: 0;
+}
+
+.sponsor-headline {
+    font-size: 15px;
+}
+
+.sponsor-text {
+    font-size: 14px;
+    color: #666;
+}
+
+.sponsor-cta {
+    flex-shrink: 0;
+    padding: 8px 14px;
+    background-color: #333;
+    color: #fff;
+    border-radius: 4px;
+    font-size: 14px;
+    font-weight: bold;
+    white-space: nowrap;
+}
+
+@media (max-width: 768px) {
+    .sponsor-body {
+        flex-wrap: wrap;
+        padding: 14px 16px;
+    }
+
+    .sponsor-cta {
+        width: 100%;
+        text-align: center;
+    }
+}

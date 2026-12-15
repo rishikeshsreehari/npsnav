@@ -42,6 +42,32 @@
     </div>
     <span class="nav-date">Last updated on {{ nav_date }}</span>
 
+    <aside class="sponsor-slot{% if not sponsor %} sponsor-slot--open{% endif %}" aria-label="{{ 'Sponsored' if sponsor else 'Advertising' }}">
+        {% if sponsor %}
+        <span class="sponsor-label">Sponsored</span>
+        <a class="sponsor-body" href="{{ sponsor.url }}" target="_blank" rel="sponsored noopener"
+           data-goatcounter-click="sponsor-{{ pfm_code }}-{{ scheme_code }}"
+           data-goatcounter-title="{{ sponsor.name }} ad on {{ scheme_code }}">
+            {% if sponsor.logo %}<img class="sponsor-logo" src="{{ sponsor.logo }}" alt="{{ sponsor.name }}" loading="lazy">{% endif %}
+            <span class="sponsor-copy">
+                <strong class="sponsor-headline">{{ sponsor.headline }}</strong>
+                {% if sponsor.text %}<span class="sponsor-text">{{ sponsor.text }}</span>{% endif %}
+            </span>
+            <span class="sponsor-cta">{{ sponsor.cta }} &rarr;</span>
+        </a>
+        {% else %}
+        <span class="sponsor-label">Advertise here</span>
+        <a class="sponsor-body" href="mailto:contact@npsnav.in?subject={{ ('Advertising on ' ~ pfm_name ~ ' fund pages (' ~ scheme_code ~ ')') | urlencode }}"
+           data-goatcounter-click="advertise-{{ pfm_code }}-{{ scheme_code }}">
+            <span class="sponsor-copy">
+                <strong class="sponsor-headline">Reach investors researching this fund</strong>
+                <span class="sponsor-text">Your message here, seen by people checking {{ pfm_name }} NAVs and returns.</span>
+            </span>
+            <span class="sponsor-cta">Get in touch &rarr;</span>
+        </a>
+        {% endif %}
+    </aside>
+
     <!-- Investment comparison table -->
     <div id="investmentComparison" class="investment-comparison"></div>
     

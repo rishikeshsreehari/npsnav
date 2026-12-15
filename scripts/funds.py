@@ -71,6 +71,33 @@ except (FileNotFoundError, KeyError, ValueError):
 
 template = env.get_template('funds.html')
 
+
+def load_sponsors(path='src/sponsors.json'):
+    """Return active sponsor entries keyed by scheme code or PFM code."""
+    try:
+        with open(path, 'r', encoding='utf-8') as f:
+            raw = json.load(f)
+    except FileNotFoundError:
+        return {}
+    today = datetime.now().date()
+    active = {}
+    for key, entry in raw.items():
+        if key.startswith('_'):
+            continue
+        missing = [k for k in ('name', 'headline', 'url', 'cta') if not entry.get(k)]
+        if missing:
+            print(f"Warning: sponsor {key} missing {', '.join(missing)}; skipped")
+            continue
+        until = entry.get('until')
+        if until and datetime.strptime(until, '%Y-%m-%d').date() < today:
+            print(f"Sponsor {key} ended on {until}; not shown")
+            continue
+        active[key] = entry
+    return active
+
+
+sponsors = load_sponsors()
+
 # Load the data.json file
 with open('data/data.json', 'r') as f:
     funds_data = json.load(f)
@@ -97,6 +124,7 @@ for fund in funds_data:
     scheme_name = shorten_scheme_name(fund['Scheme Name']).upper()
     # Raw PFM names vary in casing/wording by source; show the same name as the homepage
     pfm_name = normalize_pfm_name(fund['PFM Name'])
+    sponsor = sponsors.get(scheme_code) or sponsors.get(fund['PFM Code'])
     current_nav = round(float(fund['NAV']), 2)
     nav_date = format_display_date(fund['Date'])
     
@@ -156,7 +184,9 @@ for fund in funds_data:
         },
         first_date=first_date,
         last_date=last_date,
-        scheme_code=scheme_code  # scheme_code for canonical
+        scheme_code=scheme_code,  # scheme_code for canonical
+        pfm_code=fund['PFM Code'],
+        sponsor=sponsor,
     )
     
     # Write the rendered HTML to a file with UTF-8 encoding

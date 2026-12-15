@@ -1,0 +1,3 @@
+{
+    "_comment": "Sponsored slot on fund pages. Key by scheme code (SM007001) for one fund or PFM code (PFM007) for all of a fund house's pages; a scheme entry wins over a PFM entry. Fields: name, headline, text, url, cta (button text), logo (optional, path under /assets), until (optional, YYYY-MM-DD, last day shown). Pages with no active entry show an 'Advertise here' card. Example: \"PFM007\": {\"name\": \"Example PFM\", \"headline\": \"Plan your retirement\", \"text\": \"One line about the offer.\", \"url\": \"https://example.com\", \"cta\": \"Learn more\", \"until\": \"2027-03-31\"}"
+}
