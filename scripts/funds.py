@@ -102,6 +102,12 @@ sponsors = load_sponsors()
 with open('data/data.json', 'r') as f:
     funds_data = json.load(f)
 
+# Fund counts shown on the "Advertise here" card (this PFM's funds / all funds)
+pfm_fund_counts = {}
+for f in funds_data:
+    pfm_fund_counts[f['PFM Code']] = pfm_fund_counts.get(f['PFM Code'], 0) + 1
+total_fund_count = len(funds_data)
+
 # Function to load Nifty data
 def load_nifty_data():
     try:
@@ -186,6 +192,10 @@ for fund in funds_data:
         last_date=last_date,
         scheme_code=scheme_code,  # scheme_code for canonical
         pfm_code=fund['PFM Code'],
+        # Brand part of the PFM name for the short button label, e.g. "DSP", "Aditya Birla Sun Life"
+        pfm_brand=pfm_name.split(' Pension')[0],
+        pfm_fund_count=pfm_fund_counts[fund['PFM Code']],
+        total_fund_count=total_fund_count,
         sponsor=sponsor,
     )
     
