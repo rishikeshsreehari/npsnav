@@ -301,6 +301,89 @@ def _parse_date(date_str):
     return datetime.strptime(date_str, DATE_FORMAT)
 
 
+# --- Gap detection ----------------------------------------------------------------
+
+def _parse_histories(histories):
+    parsed = {}
+    for code, dates in histories.items():
+        ds = set()
+        for d in dates:
+            try:
+                ds.add(_parse_date(d))
+            except (TypeError, ValueError):
+                continue
+        if ds:
+            parsed[code] = ds
+    return parsed
+
+
+def _active(parsed, active_days):
+    """Schemes whose newest date is within active_days of the newest date overall."""
+    if not parsed:
+        return {}
+    newest = max(max(ds) for ds in parsed.values())
+    return {code: ds for code, ds in parsed.items() if (newest - max(ds)).days <= active_days}
+
+
+def find_nav_gaps(histories, window_days=30, min_share=0.5, active_days=30, extra_trading_days=()):
+    """Find trading days each active scheme is missing within the recent window.
+
+    histories: {scheme_code: iterable of MM/DD/YYYY date strings}.
+
+    A scheme is active if its newest date is within active_days of the newest date
+    across all schemes; discontinued schemes are ignored. A date is a trading day if
+    at least min_share of active schemes have it, so the calendar comes from the data
+    itself (no holiday list needed). extra_trading_days adds dates confirmed from a
+    source that no scheme has yet (see find_uncovered_weekdays). A scheme is only
+    expected to have trading days on or after its own first stored date.
+
+    Returns {scheme_code: [missing dates, oldest first]}; schemes without gaps are omitted.
+    """
+    active = _active(_parse_histories(histories), active_days)
+    if not active:
+        return {}
+
+    newest = max(max(ds) for ds in active.values())
+    extra = {_parse_date(d) for d in extra_trading_days}
+    floor_ord = newest.toordinal() - window_days
+    extra = {d for d in extra if d.toordinal() >= floor_ord}
+
+    counts = {}
+    for ds in active.values():
+        for d in ds:
+            if d.toordinal() >= floor_ord:
+                counts[d] = counts.get(d, 0) + 1
+    needed = min_share * len(active)
+    calendar = sorted({d for d, n in counts.items() if n >= needed} | extra)
+
+    gaps = {}
+    for code, ds in active.items():
+        first = min(ds)
+        missing = [d.strftime(DATE_FORMAT) for d in calendar if d >= first and d not in ds]
+        if missing:
+            gaps[code] = missing
+    return gaps
+
+
+def find_uncovered_weekdays(histories, today, window_days=30, active_days=30):
+    """Weekdays in (today - window_days, today) that no active scheme has a NAV for.
+
+    These are either market holidays or days every source missed; the caller checks
+    a source to tell them apart. today itself is excluded (its NAV isn't out yet).
+    """
+    active = _active(_parse_histories(histories), active_days)
+    if not active:
+        return []
+    covered = set().union(*active.values())
+    start = today.toordinal() - window_days
+    out = []
+    for o in range(start, today.toordinal()):
+        d = datetime.fromordinal(o)
+        if d.weekday() < 5 and d not in covered:
+            out.append(d.strftime(DATE_FORMAT))
+    return out
+
+
 def group_records_by_date(protean_by_date, nps_records):
     """Group trusted records by date.
 

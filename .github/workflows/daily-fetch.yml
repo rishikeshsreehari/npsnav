@@ -51,6 +51,25 @@ jobs:
     - name: Fail job if fetch failed
       if: steps.fetch.outcome == 'failure'
       run: exit 1
+
+    - name: Create issue if gap repair failed
+      # fetch.py logs the error and carries on, so the day's NAVs are still committed
+      if: steps.fetch.outputs.gap_repair_error != ''
+      uses: actions/github-script@v9
+      env:
+        GAP_REPAIR_ERROR: ${{ steps.fetch.outputs.gap_repair_error }}
+      with:
+        script: |
+          const now = new Date().toISOString();
+          const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+          await github.rest.issues.create({
+            owner: context.repo.owner,
+            repo: context.repo.repo,
+            title: `⚠️ NAV gap repair failed (${now.slice(0,10)})`,
+            labels: ['bug'],
+            assignees: ['rishikeshsreehari'],
+            body: `@rishikeshsreehari gap repair in fetch.py raised an error. The daily NAVs were still saved and committed, but missing dates were not filled on this run.\n\n**Error:** \`${process.env.GAP_REPAIR_ERROR}\`\n**Run:** ${runUrl}\n**Time:** ${now}\n\nSee the run log for the full traceback. To retry by hand: \`python scripts/fetch.py --repair-only\``
+          });
       
     - name: Run nifty.py
       env:

@@ -13,9 +13,9 @@ import time
 import logging
 
 try:
-    from .nav_validation import clean_cell, compare_nav_sources, filter_rows_for_scheme, group_records_by_date, merge_latest_records, apply_protean_names, parse_nav, parse_protean_line, parse_source_date, pick_protean_member
+    from .nav_validation import clean_cell, compare_nav_sources, filter_rows_for_scheme, find_nav_gaps, find_uncovered_weekdays, group_records_by_date, merge_latest_records, apply_protean_names, parse_nav, parse_protean_line, parse_source_date, pick_protean_member
 except ImportError:
-    from nav_validation import clean_cell, compare_nav_sources, filter_rows_for_scheme, group_records_by_date, merge_latest_records, apply_protean_names, parse_nav, parse_protean_line, parse_source_date, pick_protean_member
+    from nav_validation import clean_cell, compare_nav_sources, filter_rows_for_scheme, find_nav_gaps, find_uncovered_weekdays, group_records_by_date, merge_latest_records, apply_protean_names, parse_nav, parse_protean_line, parse_source_date, pick_protean_member
 
 # Disable SSL warnings
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
@@ -34,6 +34,15 @@ PROTEAN_URL = "https://www.npscra.proteantech.in/download/NAV_File_{date_str}.zi
 CORRUPTION_START_DATE = '06/15/2026'
 # Re-scan Protean this many days before the newest stored date on every run
 PROTEAN_RECHECK_DAYS = 7
+# Gap repair: look this far back for trading days a scheme is missing
+GAP_WINDOW_DAYS = 30
+# Long-running scheme whose NPS Trust per-scheme history is used to confirm a
+# trading day that every scheme is missing (when Protean has no file for it)
+GAP_REFERENCE_SCHEME = 'SM001001'
+
+# Protean results per date for this run (404s cached as {}), so gap repair
+# doesn't re-download files the daily fetch already tried.
+_protean_cache = {}
 
 
 def sync_schemes_from_dump():
@@ -170,8 +179,14 @@ def _get_last_stored_date():
 
 
 def _fetch_protean(dt):
-    """Fetch NAV data from Protean ZIP for a specific date. Returns {scheme_code: {nav, date, pfm_name, scheme_name}} or {}."""
+    """Fetch NAV data from Protean ZIP for a specific date (cached per run). Returns {scheme_code: {nav, date, pfm_name, scheme_name}} or {}."""
     date_str = dt.strftime('%d%m%Y')
+    if date_str not in _protean_cache:
+        _protean_cache[date_str] = _download_protean(date_str)
+    return {code: dict(info) for code, info in _protean_cache[date_str].items()}
+
+
+def _download_protean(date_str):
     url = PROTEAN_URL.format(date_str=date_str)
     try:
         r = requests.get(url, verify=False, timeout=30)
@@ -198,7 +213,7 @@ def _fetch_protean(dt):
             data[code] = record
         return data
     except Exception as e:
-        logger.warning(f"Protean fetch failed for {dt.strftime('%d-%m-%Y')}: {e}")
+        logger.warning(f"Protean fetch failed for {date_str}: {e}")
         return {}
 
 
@@ -798,6 +813,125 @@ def save_latest_data(new_data):
     except Exception as e:
         logger.error(f"Error saving latest data: {e}")
 
+def _load_histories():
+    """Return {scheme_code: [dates]} for every data/SM*.json file."""
+    histories = {}
+    for fname in os.listdir('data'):
+        if not (fname.startswith('SM') and fname.endswith('.json')):
+            continue
+        try:
+            with open(os.path.join('data', fname)) as f:
+                histories[fname[:-5]] = list(json.load(f).keys())
+        except Exception as e:
+            logger.warning(f"Gap repair: could not read {fname}: {e}")
+    return histories
+
+
+def _confirm_trading_days(dates, pfm_names, scheme_names):
+    """Return the dates (no scheme has them yet) that a source shows were trading days.
+
+    Protean having a file for the date is enough. Otherwise check the NPS Trust
+    per-scheme history of GAP_REFERENCE_SCHEME. Dates neither source has are
+    treated as holidays.
+    """
+    confirmed = []
+    reference_dates = None
+    for date in dates:
+        protean = _fetch_protean(datetime.strptime(date, DATE_FORMAT))
+        if any(info.get('date') == date for info in protean.values()):
+            confirmed.append(date)
+            continue
+        if reference_dates is None:
+            code = GAP_REFERENCE_SCHEME
+            records = download_nav_excel(f"PFM{code[2:5]}", code, pfm_names, scheme_names, retry_count=1)
+            reference_dates = {r['Date'] for r in records}
+        if date in reference_dates:
+            confirmed.append(date)
+    if confirmed:
+        logger.warning(f"Gap repair: {len(confirmed)} trading days missing for every scheme: {', '.join(confirmed)}")
+    return confirmed
+
+
+def repair_nav_gaps(window_days=GAP_WINDOW_DAYS):
+    """Find recent trading days that active schemes are missing and fill them.
+
+    Trading days come from the data (dates most schemes have), plus weekdays no
+    scheme has that a source confirms. Sources for the NAVs, in order: the
+    Protean file for that date, then the NPS Trust per-scheme history. Only
+    missing dates are written; stored values are never overwritten here. Gaps no
+    source has are logged and retried on later runs until they fall out of the window.
+    """
+    pfm_names, scheme_names = {}, {}
+    with open('data/data.json') as f:
+        for rec in json.load(f):
+            pfm_names[rec['PFM Code']] = rec['PFM Name']
+            scheme_names[rec['Scheme Code']] = rec['Scheme Name']
+
+    histories = _load_histories()
+    uncovered = find_uncovered_weekdays(histories, datetime.now(), window_days=window_days)
+    confirmed = _confirm_trading_days(uncovered, pfm_names, scheme_names) if uncovered else []
+
+    gaps = find_nav_gaps(histories, window_days=window_days, extra_trading_days=confirmed)
+    if not gaps:
+        logger.info("Gap repair: no missing trading days")
+        return []
+
+    total = sum(len(d) for d in gaps.values())
+    logger.info(f"Gap repair: {total} missing scheme-days across {len(gaps)} schemes (last {window_days} days)")
+
+    remaining = {code: set(dates) for code, dates in gaps.items()}
+    repaired = []
+
+    def take(code, date, nav, source):
+        repaired.append({
+            "Date": date,
+            "PFM Code": f"PFM{code[2:5]}",
+            "PFM Name": pfm_names.get(f"PFM{code[2:5]}", ''),
+            "Scheme Code": code,
+            "Scheme Name": scheme_names.get(code, ''),
+            "NAV": nav,
+        })
+        remaining[code].discard(date)
+        logger.info(f"Gap repair: {code} {date} = {nav} (from {source})")
+
+    # 1. Protean file for each missing date
+    for date in sorted({d for ds in gaps.values() for d in ds}, key=lambda d: datetime.strptime(d, DATE_FORMAT)):
+        protean = _fetch_protean(datetime.strptime(date, DATE_FORMAT))
+        for code, ds in remaining.items():
+            info = protean.get(code)
+            if date in ds and info and info.get('date') == date:
+                take(code, date, info['nav'], 'Protean')
+
+    # 2. NPS Trust per-scheme history for anything Protean didn't have
+    still = {code: ds for code, ds in remaining.items() if ds}
+    if still:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:
+            futures = {
+                executor.submit(download_nav_excel, f"PFM{code[2:5]}", code, pfm_names, scheme_names, retry_count=1): code
+                for code in still
+            }
+            for future in concurrent.futures.as_completed(futures):
+                code = futures[future]
+                try:
+                    records = future.result()
+                except Exception as e:
+                    logger.warning(f"Gap repair: NPS Trust per-scheme fetch failed for {code}: {e}")
+                    continue
+                for rec in records:
+                    if rec['Date'] in remaining[code]:
+                        take(code, rec['Date'], rec['NAV'], 'NPS Trust per-scheme')
+
+    if repaired:
+        update_scheme_json(repaired)
+        save_latest_data(repaired)
+
+    unresolved = {code: sorted(ds) for code, ds in remaining.items() if ds}
+    logger.info(f"Gap repair: filled {len(repaired)} of {total}; {sum(len(d) for d in unresolved.values())} not available from any source yet")
+    for code, ds in sorted(unresolved.items()):
+        logger.info(f"  {code} still missing: {', '.join(ds)}")
+    return repaired
+
+
 def process_scheme(pfm_code, scheme_code, pfm_names, scheme_names):
     """Process a single scheme: download, extract, parse, and return new data only"""
     try:
@@ -813,7 +947,39 @@ def process_scheme(pfm_code, scheme_code, pfm_names, scheme_names):
         logger.error(f"Error processing scheme {pfm_code}/{scheme_code}: {e}")
         return []
 
+def _report_gap_repair_error(error):
+    """Expose a gap-repair failure to the workflow, which opens an issue for it."""
+    output = os.environ.get('GITHUB_OUTPUT')
+    if output:
+        message = ' '.join(str(error).split())[:500]
+        with open(output, 'a') as f:
+            f.write(f"gap_repair_error={type(error).__name__}: {message}\n")
+
+
+def run_gap_repair(window_days):
+    """Run gap repair without letting a bug in it stop the day's NAV commit."""
+    try:
+        return repair_nav_gaps(window_days)
+    except Exception as e:
+        logger.exception(f"Gap repair failed: {e}")
+        _report_gap_repair_error(e)
+        return []
+
+
 if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser(description="Fetch NPS NAVs and repair missing dates")
+    parser.add_argument('--repair-only', action='store_true',
+                        help="Only run gap repair (skip the daily fetch, scheme sync and backfill)")
+    parser.add_argument('--gap-days', type=int, default=GAP_WINDOW_DAYS,
+                        help=f"How many days back gap repair looks (default {GAP_WINDOW_DAYS})")
+    args = parser.parse_args()
+
+    if args.repair_only:
+        repaired = run_gap_repair(args.gap_days)
+        logger.info(f"Repair-only run complete: {len(repaired)} records added")
+        sys.exit(0)
+
     logger.info("Starting NAV data fetch process...")
 
     # Step 1: Sync scheme list — fix names, auto-add new schemes, log dead ones
@@ -854,7 +1020,10 @@ if __name__ == "__main__":
             save_latest_data(backfill_data)
             logger.info(f"Backfilled {len(backfill_data)} historical records for {len(new_schemes)} new schemes")
 
-    total = len(daily_records) + len(backfill_data)
+    # Step 4: Fill recent trading days any active scheme is missing, from either source
+    gap_records = run_gap_repair(args.gap_days)
+
+    total = len(daily_records) + len(backfill_data) + len(gap_records)
     if total:
         logger.info(f"Script completed successfully. Total records processed: {total}")
     else:

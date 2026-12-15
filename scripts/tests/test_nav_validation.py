@@ -417,3 +417,63 @@ class StoredHistoryIntegrityTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FindNavGapsTests(unittest.TestCase):
+    def setUp(self):
+        from scripts.nav_validation import find_nav_gaps
+        self.find = find_nav_gaps
+
+    def test_detects_day_most_schemes_have(self):
+        days = ["12/08/2026", "12/09/2026", "12/10/2026", "12/11/2026"]
+        histories = {"SM000001": days, "SM000002": days, "SM000003": [d for d in days if d != "12/10/2026"]}
+        self.assertEqual(self.find(histories), {"SM000003": ["12/10/2026"]})
+
+    def test_missing_latest_day_is_a_gap(self):
+        days = ["12/10/2026", "12/11/2026", "12/14/2026"]
+        histories = {"SM000001": days, "SM000002": days, "SM000003": days[:2]}
+        self.assertEqual(self.find(histories), {"SM000003": ["12/14/2026"]})
+
+    def test_minority_dates_are_not_trading_days(self):
+        days = ["12/10/2026", "12/11/2026"]
+        histories = {"SM000001": days, "SM000002": days, "SM000003": days + ["12/12/2026"]}
+        self.assertEqual(self.find(histories), {})
+
+    def test_discontinued_schemes_ignored(self):
+        days = ["12/10/2026", "12/11/2026", "12/14/2026"]
+        histories = {"SM000001": days, "SM000002": days, "SM000003": ["04/17/2025"]}
+        self.assertEqual(self.find(histories), {})
+
+    def test_new_scheme_not_expected_before_its_first_date(self):
+        days = ["12/09/2026", "12/10/2026", "12/11/2026"]
+        histories = {"SM000001": days, "SM000002": days, "SM000003": ["12/10/2026", "12/11/2026"]}
+        self.assertEqual(self.find(histories), {})
+
+    def test_gaps_outside_window_ignored(self):
+        old = ["10/01/2026", "10/02/2026"]
+        recent = ["12/10/2026", "12/11/2026"]
+        histories = {"SM000001": old + recent, "SM000002": old + recent, "SM000003": old[:1] + recent}
+        self.assertEqual(self.find(histories, window_days=30), {})
+
+    def test_long_window_ignores_discontinued_schemes(self):
+        days = ["01/05/2026", "06/01/2026", "12/10/2026", "12/11/2026"]
+        histories = {"SM000001": days, "SM000002": days, "SM000003": ["04/17/2025"]}
+        self.assertEqual(self.find(histories, window_days=730), {})
+
+    def test_confirmed_day_nobody_has_becomes_gap_for_all(self):
+        days = ["12/09/2026", "12/11/2026"]
+        histories = {"SM000001": days, "SM000002": days}
+        self.assertEqual(
+            self.find(histories, extra_trading_days=["12/10/2026"]),
+            {"SM000001": ["12/10/2026"], "SM000002": ["12/10/2026"]},
+        )
+
+
+class FindUncoveredWeekdaysTests(unittest.TestCase):
+    def test_returns_weekdays_no_scheme_has(self):
+        from scripts.nav_validation import find_uncovered_weekdays
+        # Mon 7 .. Fri 11 Dec 2026; 9 Dec missing everywhere; today (Mon 14) excluded
+        days = ["12/07/2026", "12/08/2026", "12/10/2026", "12/11/2026"]
+        histories = {"SM000001": days, "SM000002": days}
+        result = find_uncovered_weekdays(histories, datetime(2026, 12, 14), window_days=7)
+        self.assertEqual(result, ["12/09/2026"])
