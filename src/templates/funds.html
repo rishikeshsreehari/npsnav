@@ -42,27 +42,27 @@
     </div>
     <span class="nav-date">Last updated on {{ nav_date }}</span>
 
-    <aside class="sponsor-slot{% if not sponsor %} sponsor-slot--open{% endif %}" aria-label="{{ 'Sponsored' if sponsor else 'Advertising' }}">
+    <aside class="fund-callout{% if not sponsor %} fund-callout--open{% endif %}" aria-label="{{ 'Sponsored' if sponsor else 'Advertising' }}">
         {% if sponsor %}
-        <span class="sponsor-label">Sponsored</span>
-        <a class="sponsor-body" href="{{ sponsor.url }}" target="_blank" rel="sponsored noopener"
+        <span class="fund-callout-label">Sponsored</span>
+        <a class="fund-callout-body" href="{{ sponsor.url }}" target="_blank" rel="sponsored noopener"
            data-goatcounter-click="sponsor-{{ pfm_code }}-{{ scheme_code }}"
            data-goatcounter-title="{{ sponsor.name }} ad on {{ scheme_code }}">
-            {% if sponsor.logo %}<img class="sponsor-logo" src="{{ sponsor.logo }}" alt="{{ sponsor.name }}" loading="lazy">{% endif %}
-            <span class="sponsor-copy">
-                <strong class="sponsor-headline">{{ sponsor.headline }}</strong>
-                {% if sponsor.text %}<span class="sponsor-text">{{ sponsor.text }}</span>{% endif %}
+            {% if sponsor.logo %}<img class="fund-callout-logo" src="{{ sponsor.logo }}" alt="{{ sponsor.name }}" loading="lazy">{% endif %}
+            <span class="fund-callout-copy">
+                <strong class="fund-callout-title">{{ sponsor.headline }}</strong>
+                {% if sponsor.text %}<span class="fund-callout-text">{{ sponsor.text }}</span>{% endif %}
             </span>
-            <span class="sponsor-cta">{{ sponsor.cta }} &rarr;</span>
+            <span class="fund-callout-action">{{ sponsor.cta }} &rarr;</span>
         </a>
         {% else %}
-        <a class="sponsor-body" href="mailto:contact@npsnav.in?subject={{ ('Advertising on npsnav.in (' ~ scheme_code ~ ')') | urlencode }}"
+        <a class="fund-callout-body" href="mailto:contact@npsnav.in?subject={{ ('Advertising on npsnav.in (' ~ scheme_code ~ ')') | urlencode }}"
            data-goatcounter-click="advertise-{{ pfm_code }}-{{ scheme_code }}">
-            <span class="sponsor-copy">
-                <strong class="sponsor-headline">Reach NPS investors on this page</strong>
-                <span class="sponsor-text">People come here to check the NAV and returns of <strong>{{ scheme_name }}</strong>. Advertise on just this fund, all {{ pfm_fund_count }} {{ pfm_brand }} funds, or all {{ total_fund_count }} funds.</span>
+            <span class="fund-callout-copy">
+                <strong class="fund-callout-title">Reach NPS investors on this page</strong>
+                <span class="fund-callout-text">People come here to check the NAV and returns of <strong>{{ scheme_name }}</strong>. Advertise on just this fund, all {{ pfm_fund_count }} {{ pfm_brand }} funds, or all {{ total_fund_count }} funds.</span>
             </span>
-            <span class="sponsor-cta">Get in touch &rarr;</span>
+            <span class="fund-callout-action">Get in touch &rarr;</span>
         </a>
         {% endif %}
     </aside>
